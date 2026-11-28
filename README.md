@@ -378,9 +378,9 @@ Then open the dashboard at `http://localhost:5000` to watch the request move thr
 ## Roadmap
 
 - [x] Architecture and data model
-- [ ] Docker Compose stack, schema and seed data
-- [ ] Domain rules with unit tests (compatibility, eligibility)
-- [ ] Request API with transactional outbox
+- [x] Docker Compose stack, schema and seed data
+- [x] Domain rules with unit tests (compatibility, eligibility)
+- [x] Request API with transactional outbox
 - [ ] Bank-stock matching with Redis counters
 - [ ] Donor geo matching and acceptance flow
 - [ ] Expiry scanner and shortage monitor
