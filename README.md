@@ -391,5 +391,5 @@ Then open the dashboard at `http://localhost:5000` to watch the request move thr
 
 ## License
 
-MIT (or your preferred license).
+MIT.
 # RaktSetu
