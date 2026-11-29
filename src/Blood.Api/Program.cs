@@ -158,6 +158,125 @@ app.MapGet("/requests/{id:guid}", async (Guid id, NpgsqlDataSource db, Cancellat
     return Results.Ok(new { request, matches });
 });
 
+app.MapPost("/requests/{id:guid}/accept", async (
+    Guid id,
+    AcceptRequestDto dto,
+    NpgsqlDataSource db,
+    IConnectionMultiplexer redis,
+    IConfiguration config,
+    CancellationToken ct) =>
+{
+    await using var lockHandle = await RedisDistributedLock.TryAcquireAsync(
+        redis, RedisKeys.RequestLock(id), TimeSpan.FromSeconds(5));
+
+    if (lockHandle is null)
+    {
+        return Results.Conflict(new { error = "Request is currently locked by another acceptance; please retry." });
+    }
+
+    var now = DateTimeOffset.UtcNow;
+    var minDays = config.GetValue("Donor:MinDaysBetweenDonations", DonorEligibility.DefaultMinDaysBetweenDonations);
+
+    await using var conn = await db.OpenConnectionAsync(ct);
+    var donor = await conn.QuerySingleOrDefaultAsync<DonorAcceptRow>(
+        "SELECT id AS Id, available AS Available, last_donation_at AS LastDonationAt FROM donors WHERE id = @DonorId",
+        new { dto.DonorId });
+
+    if (donor is null)
+        return Results.NotFound(new { error = $"Donor '{dto.DonorId}' not found." });
+
+    if (!DonorEligibility.IsEligible(donor.Available, donor.LastDonationAt, now, minDays))
+        return Results.BadRequest(new { error = "Donor is not currently eligible to donate." });
+
+    await using var tx = await conn.BeginTransactionAsync(ct);
+
+    var updated = await conn.QuerySingleOrDefaultAsync<AcceptedRequestRow>(
+        """
+        UPDATE requests
+        SET units_remaining = units_remaining - 1,
+            status = CASE WHEN units_remaining - 1 = 0 THEN 'fulfilled' ELSE 'partially_fulfilled' END
+        WHERE id = @RequestId
+          AND units_remaining > 0
+          AND status IN ('open', 'matching', 'partially_fulfilled')
+        RETURNING hospital_id AS HospitalId, blood_group AS BloodGroup, units_remaining AS UnitsRemaining, status AS Status
+        """,
+        new { RequestId = id },
+        tx);
+
+    if (updated is null)
+    {
+        await tx.RollbackAsync(ct);
+        return Results.Conflict(new { error = "Request is already fulfilled or closed." });
+    }
+
+    var matchId = Guid.NewGuid();
+    await conn.ExecuteAsync(
+        """
+        INSERT INTO request_matches (id, request_id, donor_id, source, status, created_at)
+        VALUES (@MatchId, @RequestId, @DonorId, 'donor', 'confirmed', @Now)
+        """,
+        new { MatchId = matchId, RequestId = id, dto.DonorId, Now = now },
+        tx);
+
+    var matchedEvt = new RequestMatchedEvent(
+        Guid.NewGuid(), id, matchId, "donor", null, null, dto.DonorId, updated.UnitsRemaining, now);
+
+    await conn.ExecuteAsync(
+        """
+        INSERT INTO outbox (id, topic, key, payload, created_at)
+        VALUES (@Id, @Topic, @Key, @Payload::jsonb, @Now)
+        """,
+        new
+        {
+            Id = Guid.NewGuid(),
+            Topic = KafkaTopics.RequestsMatched,
+            Key = id.ToString(),
+            Payload = JsonSerializer.Serialize(matchedEvt, KafkaTopics.JsonOptions),
+            Now = now
+        },
+        tx);
+
+    if (updated.UnitsRemaining == 0)
+    {
+        var fulfilledEvt = new RequestFulfilledEvent(
+            Guid.NewGuid(), id, updated.HospitalId, updated.BloodGroup, now);
+
+        await conn.ExecuteAsync(
+            """
+            INSERT INTO outbox (id, topic, key, payload, created_at)
+            VALUES (@Id, @Topic, @Key, @Payload::jsonb, @Now)
+            """,
+            new
+            {
+                Id = Guid.NewGuid(),
+                Topic = KafkaTopics.RequestsFulfilled,
+                Key = id.ToString(),
+                Payload = JsonSerializer.Serialize(fulfilledEvt, KafkaTopics.JsonOptions),
+                Now = now
+            },
+            tx);
+    }
+
+    await conn.ExecuteAsync(
+        """
+        INSERT INTO audit_log (id, entity, entity_id, action, actor, at, details)
+        VALUES (@Id, 'request', @EntityId, 'donor_accepted', @Actor, @At, @Details::jsonb)
+        """,
+        new
+        {
+            Id = Guid.NewGuid(),
+            EntityId = id,
+            Actor = $"donor:{dto.DonorId}",
+            At = now,
+            Details = JsonSerializer.Serialize(new { matchId, updated.UnitsRemaining, updated.Status }, KafkaTopics.JsonOptions)
+        },
+        tx);
+
+    await tx.CommitAsync(ct);
+
+    return Results.Ok(new { matchId, requestId = id, unitsRemaining = updated.UnitsRemaining, status = updated.Status });
+});
+
 app.MapPost("/donors", async (CreateDonorDto dto, NpgsqlDataSource db, RedisCacheService cache, CancellationToken ct) =>
 {
     if (!BloodGroupExtensions.TryParseCode(dto.BloodGroup, out var bloodGroup))
@@ -285,5 +404,8 @@ app.MapPost("/admin/cache/rebuild", async (RedisCacheService cache, Cancellation
 app.Run();
 
 public sealed record CreateRequestDto(Guid HospitalId, string BloodGroup, int UnitsNeeded, string Urgency);
+public sealed record AcceptRequestDto(Guid DonorId);
 public sealed record CreateDonorDto(string Name, string BloodGroup, double Latitude, double Longitude, bool Available, string Phone, DateTimeOffset? LastDonationAt = null);
 public sealed record RecordDonationDto(Guid BankId, string BloodGroup, string Component, Guid? DonorId = null);
+internal sealed record DonorAcceptRow(Guid Id, bool Available, DateTimeOffset? LastDonationAt);
+internal sealed record AcceptedRequestRow(Guid HospitalId, string BloodGroup, int UnitsRemaining, string Status);

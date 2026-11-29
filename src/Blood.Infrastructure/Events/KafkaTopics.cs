@@ -62,3 +62,14 @@ public sealed record StockChangedEvent(
     int Delta,
     string Reason,
     DateTimeOffset OccurredAt);
+
+public sealed record NotificationDonorEvent(
+    Guid EventId,
+    Guid RequestId,
+    Guid DonorId,
+    Guid HospitalId,
+    string BloodGroup,
+    string Urgency,
+    double DistanceKm,
+    int Attempt,
+    DateTimeOffset CreatedAt);

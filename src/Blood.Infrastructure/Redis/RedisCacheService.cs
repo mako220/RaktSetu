@@ -49,6 +49,54 @@ public sealed class RedisCacheService
         return val.HasValue && long.TryParse(val.ToString(), out var count) ? count : 0;
     }
 
+    public async Task<bool> TryMarkIdempotentAsync(string eventId, TimeSpan ttl)
+    {
+        var db = _redis.GetDatabase();
+        return await db.StringSetAsync(RedisKeys.Idempotency(eventId), "1", ttl, When.NotExists);
+    }
+
+    public async Task<bool> IsDonorOnCooldownAsync(Guid donorId)
+    {
+        var db = _redis.GetDatabase();
+        return await db.KeyExistsAsync(RedisKeys.DonorCooldown(donorId));
+    }
+
+    public async Task SetDonorCooldownAsync(Guid donorId, TimeSpan ttl)
+    {
+        var db = _redis.GetDatabase();
+        await db.StringSetAsync(RedisKeys.DonorCooldown(donorId), "1", ttl);
+    }
+
+    public async Task<IReadOnlyList<DonorGeoHit>> GeoSearchDonorsAsync(
+        BloodGroup group,
+        double latitude,
+        double longitude,
+        double radiusKm,
+        int count = 50)
+    {
+        var db = _redis.GetDatabase();
+        var results = await db.GeoSearchAsync(
+            RedisKeys.DonorsGeo(group),
+            longitude,
+            latitude,
+            new GeoSearchCircle(radiusKm, GeoUnit.Kilometers),
+            count,
+            order: Order.Ascending,
+            options: GeoRadiusOptions.WithDistance);
+
+        var hits = new List<DonorGeoHit>(results.Length);
+        foreach (var r in results)
+        {
+            if (Guid.TryParse(r.Member.ToString(), out var donorId))
+            {
+                hits.Add(new DonorGeoHit(donorId, r.Distance ?? 0));
+            }
+        }
+        return hits;
+    }
+
+    public sealed record DonorGeoHit(Guid DonorId, double DistanceKm);
+
     /// <summary>
     /// Rebuilds live stock counters and donor geo indexes from PostgreSQL.
     /// </summary>

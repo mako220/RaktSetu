@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS requests (
     units_remaining INT NOT NULL CHECK (units_remaining >= 0),
     urgency TEXT NOT NULL CHECK (urgency IN ('critical', 'high', 'routine')),
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'matching', 'partially_fulfilled', 'fulfilled', 'cancelled', 'expired')),
+    escalation_step INT NOT NULL DEFAULT 0,
+    last_escalated_at TIMESTAMPTZ NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

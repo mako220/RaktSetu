@@ -22,3 +22,11 @@ GET {{BloodApi_HostAddress}}/requests
 
 ### Check bank stock (seeded Central Red Cross Bank)
 GET {{BloodApi_HostAddress}}/banks/22222222-2222-2222-2222-222222222201/stock
+
+### Donor accepts a request (replace <request-id> with an open/matching request ID)
+POST {{BloodApi_HostAddress}}/requests/<request-id>/accept
+Content-Type: application/json
+
+{
+  "donorId": "33333333-3333-3333-3333-333333333301"
+}
