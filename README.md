@@ -383,8 +383,8 @@ Then open the dashboard at `http://localhost:5000` to watch the request move thr
 - [x] Request API with transactional outbox
 - [x] Bank-stock matching with Redis counters
 - [x] Donor geo matching and acceptance flow
-- [ ] Expiry scanner and shortage monitor
-- [ ] Notifier with retry topics, DLQ and circuit breaker
+- [x] Expiry scanner and shortage monitor
+- [x] Notifier with retry topics, DLQ and circuit breaker
 - [ ] SignalR live dashboard
 - [ ] Simulator and load test
 - [ ] Observability: structured logging, OpenTelemetry traces, health checks

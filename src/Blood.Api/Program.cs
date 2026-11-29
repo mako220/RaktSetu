@@ -15,6 +15,22 @@ builder.Services.AddBloodInfrastructure(builder.Configuration, includeKafkaProdu
 
 var app = builder.Build();
 
+// Warm up Redis cache from Postgres on startup
+_ = Task.Run(async () =>
+{
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var cache = scope.ServiceProvider.GetRequiredService<RedisCacheService>();
+        var (s, d) = await cache.RebuildFromDatabaseAsync();
+        app.Logger.LogInformation("Startup cache rebuild: {StockKeys} stock keys, {DonorEntries} donor geo entries.", s, d);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Startup cache rebuild failed; use POST /admin/cache/rebuild to retry.");
+    }
+});
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();

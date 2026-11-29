@@ -73,3 +73,21 @@ public sealed record NotificationDonorEvent(
     double DistanceKm,
     int Attempt,
     DateTimeOffset CreatedAt);
+
+public sealed record AlertShortageEvent(
+    Guid EventId,
+    Guid BankId,
+    string BloodGroup,
+    long CurrentStock,
+    int Threshold,
+    DateTimeOffset OccurredAt);
+
+public sealed record AlertExpiryEvent(
+    Guid EventId,
+    Guid BankId,
+    Guid UnitId,
+    string BloodGroup,
+    string Component,
+    DateTimeOffset ExpiresAt,
+    double HoursRemaining,
+    DateTimeOffset OccurredAt);
