@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Blood.Api;
+using Blood.Api.Hubs;
 using Blood.Domain;
 using Blood.Infrastructure;
 using Blood.Infrastructure.Events;
@@ -11,7 +13,9 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddSignalR();
 builder.Services.AddBloodInfrastructure(builder.Configuration, includeKafkaProducer: false);
+builder.Services.AddHostedService<DashboardBroadcastWorker>();
 
 var app = builder.Build();
 
@@ -36,6 +40,10 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.MapHub<BloodHub>("/hub");
 
 app.MapGet("/health", async (NpgsqlDataSource db, IConnectionMultiplexer redis, CancellationToken ct) =>
 {

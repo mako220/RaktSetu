@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RaktSetu — Live Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #0f0f13; color: #e2e8f0; min-height: 100vh; }
+
+    header {
+      background: linear-gradient(135deg, #c0392b, #8e1f1f);
+      padding: 1rem 2rem;
+      display: flex; align-items: center; gap: 1rem;
+    }
+    header h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: .04em; }
+    header span { font-size: .85rem; opacity: .7; }
+    #status-dot { width: 10px; height: 10px; border-radius: 50%; background: #888; flex-shrink: 0; }
+    #status-dot.connected { background: #2ecc71; box-shadow: 0 0 6px #2ecc71; }
+    #status-dot.error { background: #e74c3c; }
+
+    main { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; padding: 1.5rem 2rem; max-width: 1400px; margin: 0 auto; }
+
+    section { background: #1a1a24; border-radius: 10px; padding: 1.25rem; }
+    section h2 { font-size: .9rem; text-transform: uppercase; letter-spacing: .08em; color: #94a3b8; margin-bottom: 1rem; }
+
+    .event-feed { height: 380px; overflow-y: auto; display: flex; flex-direction: column-reverse; gap: .5rem; }
+    .card {
+      border-radius: 7px; padding: .75rem 1rem;
+      border-left: 4px solid #444; background: #22222e;
+      font-size: .82rem; line-height: 1.5;
+    }
+    .card.matched   { border-color: #3498db; }
+    .card.fulfilled { border-color: #2ecc71; }
+    .card.shortage  { border-color: #e74c3c; }
+    .card.expiry    { border-color: #f39c12; }
+
+    .card .ts { font-size: .72rem; color: #64748b; margin-top: .3rem; }
+    .badge {
+      display: inline-block; font-size: .7rem; font-weight: 600;
+      padding: .15rem .45rem; border-radius: 4px; text-transform: uppercase; margin-right: .4rem;
+    }
+    .badge.matched   { background: #1a4a6b; color: #7ec8e3; }
+    .badge.fulfilled { background: #1a4b35; color: #6feda6; }
+    .badge.shortage  { background: #5c1414; color: #f4a4a4; }
+    .badge.expiry    { background: #5c3d10; color: #f4c97e; }
+
+    #counters { display: grid; grid-template-columns: repeat(2, 1fr); gap: .75rem; }
+    .counter-card {
+      background: #22222e; border-radius: 8px; padding: .9rem 1rem;
+      text-align: center; border-top: 3px solid #444;
+    }
+    .counter-card.matched   { border-color: #3498db; }
+    .counter-card.fulfilled { border-color: #2ecc71; }
+    .counter-card.shortage  { border-color: #e74c3c; }
+    .counter-card.expiry    { border-color: #f39c12; }
+    .counter-card .num { font-size: 2rem; font-weight: 700; }
+    .counter-card .lbl { font-size: .75rem; color: #64748b; margin-top: .2rem; }
+
+    #conn-info { margin-top: 1rem; font-size: .78rem; color: #64748b; }
+
+    @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div id="status-dot"></div>
+    <h1>🩸 RaktSetu</h1>
+    <span>Live Event Dashboard</span>
+  </header>
+
+  <main>
+    <section>
+      <h2>Live Events</h2>
+      <div class="event-feed" id="feed"></div>
+    </section>
+
+    <section>
+      <h2>Session Counters</h2>
+      <div id="counters">
+        <div class="counter-card matched">
+          <div class="num" id="cnt-matched">0</div>
+          <div class="lbl">Matched</div>
+        </div>
+        <div class="counter-card fulfilled">
+          <div class="num" id="cnt-fulfilled">0</div>
+          <div class="lbl">Fulfilled</div>
+        </div>
+        <div class="counter-card shortage">
+          <div class="num" id="cnt-shortage">0</div>
+          <div class="lbl">Shortage Alerts</div>
+        </div>
+        <div class="counter-card expiry">
+          <div class="num" id="cnt-expiry">0</div>
+          <div class="lbl">Expiry Warnings</div>
+        </div>
+      </div>
+      <div id="conn-info">Connecting to hub…</div>
+    </section>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+  <script>
+    const dot = document.getElementById('status-dot');
+    const feed = document.getElementById('feed');
+    const connInfo = document.getElementById('conn-info');
+    const counters = { matched: 0, fulfilled: 0, shortage: 0, expiry: 0 };
+
+    function inc(key) {
+      counters[key]++;
+      document.getElementById('cnt-' + key).textContent = counters[key];
+    }
+
+    function addCard(type, title, lines) {
+      const card = document.createElement('div');
+      card.className = 'card ' + type;
+      const badge = `<span class="badge ${type}">${type}</span>`;
+      card.innerHTML = badge + '<strong>' + title + '</strong><br>' +
+        lines.map(l => `<span>${l}</span>`).join('<br>') +
+        `<div class="ts">${new Date().toLocaleTimeString()}</div>`;
+      feed.prepend(card);
+      // Keep at most 100 cards
+      while (feed.children.length > 100) feed.removeChild(feed.lastChild);
+    }
+
+    const connection = new signalR.HubConnectionBuilder()
+      .withUrl('/hub')
+      .withAutomaticReconnect()
+      .build();
+
+    connection.on('Connected', () => {
+      connInfo.textContent = 'Connected — receiving live events.';
+    });
+
+    connection.on('Event', ({ topic, key, payload }) => {
+      const p = payload;
+
+      if (topic === 'requests.matched') {
+        inc('matched');
+        addCard('matched', `Request matched`,
+          [`Source: ${p.source}`, `Request: ${key}`, `Units remaining: ${p.unitsRemaining}`]);
+      } else if (topic === 'requests.fulfilled') {
+        inc('fulfilled');
+        addCard('fulfilled', `Request fulfilled`,
+          [`Blood group: ${p.bloodGroup}`, `Request: ${key}`]);
+      } else if (topic === 'alerts.shortage') {
+        inc('shortage');
+        addCard('shortage', `Shortage — ${p.bloodGroup}`,
+          [`Bank: ${p.bankId}`, `Stock: ${p.currentStock} / threshold ${p.threshold}`]);
+      } else if (topic === 'alerts.expiry') {
+        inc('expiry');
+        addCard('expiry', `Expiry warning — ${p.bloodGroup}`,
+          [`Unit: ${p.unitId}`, `Component: ${p.component}`, `Expires in: ${p.hoursRemaining}h`]);
+      }
+    });
+
+    connection.onreconnecting(() => {
+      dot.className = 'error';
+      connInfo.textContent = 'Reconnecting…';
+    });
+
+    connection.onreconnected(() => {
+      dot.className = 'connected';
+      connInfo.textContent = 'Reconnected.';
+    });
+
+    connection.onclose(() => {
+      dot.className = 'error';
+      connInfo.textContent = 'Disconnected.';
+    });
+
+    connection.start()
+      .then(() => { dot.className = 'connected'; connInfo.textContent = 'Connected — receiving live events.'; })
+      .catch(err => { dot.className = 'error'; connInfo.textContent = 'Connection failed: ' + err; });
+  </script>
+</body>
+</html>

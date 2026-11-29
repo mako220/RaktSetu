@@ -20,6 +20,7 @@ description: >-
 - `POST /donations` — inserts `blood_units`, writes `donations.completed` + `stock.changed` to `outbox`, and increments Redis stock.
 - `GET /banks/{bankId}/stock` — reads live Redis stock counts per blood group.
 - `POST /admin/cache/rebuild` — rebuilds Redis `stock:*` and `donors:geo:*` from Postgres.
+- `WS /hub` (`BloodHub`) + `DashboardBroadcastWorker` — consumes `requests.matched`, `requests.fulfilled`, `alerts.shortage`, and `alerts.expiry` from Kafka and broadcasts `"Event"` payloads to `wwwroot/index.html`.
 
 ## Rules
 

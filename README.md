@@ -385,7 +385,7 @@ Then open the dashboard at `http://localhost:5000` to watch the request move thr
 - [x] Donor geo matching and acceptance flow
 - [x] Expiry scanner and shortage monitor
 - [x] Notifier with retry topics, DLQ and circuit breaker
-- [ ] SignalR live dashboard
+- [x] SignalR live dashboard
 - [ ] Simulator and load test
 - [ ] Observability: structured logging, OpenTelemetry traces, health checks
 
